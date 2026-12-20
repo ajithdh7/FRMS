@@ -1,0 +1,73 @@
+from .conftest import JV, TB
+
+
+def up(c, kind, body, entity=None, name=None):
+    data = {"entity": entity} if entity else {}
+    return c.post(f"/api/uploads/{kind}", data=data, files={"file": (name or f"{kind}.csv", body, "text/csv")})
+
+
+def test_upload_requires_legal_entity(client):
+    assert up(client, "tb", TB).status_code == 422
+    assert up(client, "jv", JV).status_code == 422
+    assert up(client, "tb", TB, "ZZZ").status_code == 422
+
+
+def test_tb_flags_codes_missing_from_level_master(client):
+    r = up(client, "tb", TB, "AAA").json()
+    assert r["not_in_level_master"] == ["2201010199"]
+    rec = client.get("/api/level-master/reconciliation", params={"entity": "AAA", "year": 2025}).json()
+    miss = rec["missing"]
+    assert [m["code"] for m in miss] == ["2201010199"]
+    assert miss[0]["name"] == "Service Revenue"
+    assert miss[0]["suggestion"]["l4"] == "22010101"
+
+
+def test_adding_missing_code_balances_the_balance_sheet_for_every_entity(client):
+    up(client, "tb", TB, "AAA"); up(client, "tb", TB, "BBB")
+    bs = lambda e: client.get(f"/api/entities/{e}/reports/balance-sheet", params={"year": 2025}).json()["report"]["sections"]  # noqa: E731
+    check = lambda e: [s for s in bs(e) if s["type"] == "check"][0]["values"][0]  # noqa: E731
+    assert check("AAA") == 100 and check("BBB") == 100  # unmapped revenue is left out, so equity is 100 short
+    r = client.post("/api/level-master/accounts", json={"code": "2201010199", "name": "Service Revenue", "l4_code": "22010101"})
+    assert r.status_code == 201, r.text
+    assert check("AAA") == 0 and check("BBB") == 0
+    # duplicate add is refused; removing a manual account works
+    assert client.post("/api/level-master/accounts", json={"code": "2201010199", "name": "x", "l4_code": "22010101"}).status_code == 400
+    assert client.delete("/api/level-master/accounts/2201010199").status_code == 200
+    assert client.delete("/api/level-master/accounts/2201010101").status_code == 400  # uploaded rows cannot be removed one by one
+
+
+def test_new_level4_group(client):
+    r = client.post("/api/level-master/accounts", json={"code": "2201020101", "name": "Other Sales", "new_l4_code": "22010201",
+                                                        "new_l4_name": "Other Sales", "l3_code": "220101"})
+    assert r.status_code == 201, r.text
+    groups = client.get("/api/level-master/groups").json()
+    assert any(g["code"] == "22010201" and g["lvl"] == 4 for g in groups)
+
+
+def test_figures_and_reconciliation(client):
+    up(client, "tb", TB, "AAA"); up(client, "jv", JV, "AAA")
+    client.post("/api/level-master/accounts", json={"code": "2201010199", "name": "Service Revenue", "l4_code": "22010101"})
+    d = client.get("/api/entities/AAA/reports/dashboard", params={"year": 2025}).json()["report"]["figures"]
+    assert d["rev"]["cy"] == 1100 and d["gp"]["cy"] == 700 and d["np"]["cy"] == 400
+    assert d["ta"]["cy"] == 900 and d["tl"]["cy"] == 400 and d["te"]["cy"] == 500
+    rec = client.get("/api/entities/AAA/reports/reconciliation", params={"year": 2025}).json()["report"]
+    assert rec["status"] == "Validated", rec
+    cf = {r["key"]: r["values"][0] for r in client.get("/api/entities/AAA/reports/cash-flow", params={"year": 2025}).json()["report"]["rows"] if "key" in r}
+    assert abs(cf["diff"]) < 0.01
+    lines = client.get("/api/entities/AAA/accounts/2002020101/jv-lines", params={"year": 2025}).json()
+    assert lines["total"] == 2 and lines["debit"] == 1100
+
+
+def test_unreconciled_jv_is_an_exception(client):
+    up(client, "tb", TB, "AAA"); up(client, "jv", JV.rsplit("\n", 2)[0] + "\n", "AAA")  # drop the last line
+    rec = client.get("/api/entities/AAA/reports/reconciliation", params={"year": 2025}).json()["report"]
+    assert rec["status"] == "Exceptions"
+    assert rec["exception_count"] >= 1
+
+
+def test_compare_is_side_by_side_never_summed(client):
+    up(client, "tb", TB, "AAA"); up(client, "tb", TB, "BBB")
+    r = client.get("/api/compare/dashboard", params={"year": 2025}).json()
+    assert r["consolidated"] is False
+    assert [e["entity"]["code"] for e in r["entities"]] == ["AAA", "BBB"]
+    assert "total" not in r

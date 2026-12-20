@@ -1,0 +1,17 @@
+# company data never goes into the repository
+data/
+*.xlsx
+*.xlsm
+*.xls
+*.csv
+!backend/tests/**/*.csv
+.env
+# build and tooling
+node_modules/
+dist/
+__pycache__/
+*.pyc
+.pytest_cache/
+*.db
+.venv/
+*.tsbuildinfo
