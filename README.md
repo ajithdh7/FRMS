@@ -43,7 +43,20 @@ frontend/
   src/components/          statement tree, drill-down pane, charts
 ```
 
-## Run it
+## Sign in
+
+The first start creates the user **admin** with the password **admin@123** (set `FRMS_ADMIN_USER` / `FRMS_ADMIN_PASSWORD` in `.env` before the first start to choose others). Change the password in the app: top bar → **Change password**. Every API call except sign-in needs a signed-in session (12-hour cookie).
+
+## Run it in GitHub Codespaces (like FPMS)
+
+1. On the repository page: **Code → Codespaces → Create codespace on main** (or reopen the existing one from github.com/codespaces).
+2. The app builds and starts by itself (`.devcontainer/start.sh`, about 5 minutes the first time, under a minute afterwards). Progress: `cat /tmp/frms-start.log` in the codespace terminal; it ends with `FRMS-READY`.
+3. Open the **Ports** tab and click the globe next to port **8080 (FRMS)**. The address looks like `https://<codespace-name>-8080.app.github.dev/`.
+4. Sign in, open **Upload TB and JV**, select **FMB**, and upload the FMB Financial Pack under **Whole Financial Pack workbook**. It loads the Level Master, TB and JV (about a minute and a half) and the FEN and FCO sample data.
+
+To start it by hand: `docker compose up -d` in the codespace terminal. Data is kept in the codespace's Docker volume until the codespace is deleted.
+
+## Run it with Docker
 
 ```bash
 cp .env.example .env                       # set a database password
@@ -92,9 +105,11 @@ Amounts are debit positive. Uploading a TB or JV for a year replaces that entity
 | POST | `/api/level-master/accounts` | Add an account (existing or new Level 4 group) |
 | POST | `/api/uploads/tb`, `/api/uploads/jv` | Upload; form field `entity` is required |
 | POST | `/api/uploads/level-master` | Replace the shared Level Master |
+| POST | `/api/uploads/workbook` | Whole Financial Pack for one entity (background job; poll `/api/uploads/jobs/{id}`) |
+| POST | `/api/auth/login`, `/api/auth/logout`, `/api/auth/change-password` | Sign-in |
 
 Interactive documentation: http://localhost:8000/docs
 
 ## Not yet built (next steps)
 
-Sign-in and roles (preparer, reviewer, approver), approval of reconciliation differences and Level Master additions, budget vs actual, FX translation to AED for non-AED entities, PDF / Excel report packs, and audit trail views. Consolidation stays out of scope for Phase 1.
+More users and roles (preparer, reviewer, approver), approval of reconciliation differences and Level Master additions, budget vs actual, FX translation to AED for non-AED entities, PDF / Excel report packs, and audit trail views. Consolidation stays out of scope for Phase 1.

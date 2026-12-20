@@ -18,6 +18,8 @@ services:
       FRMS_DATABASE_URL: postgresql+psycopg://frms:${FRMS_DB_PASSWORD:-frms}@db:5432/frms
       FRMS_FIRST_YEAR: ${FRMS_FIRST_YEAR:-2015}
       FRMS_LAST_YEAR: ${FRMS_LAST_YEAR:-2025}
+      FRMS_ADMIN_USER: ${FRMS_ADMIN_USER:-admin}
+      FRMS_ADMIN_PASSWORD: ${FRMS_ADMIN_PASSWORD:-admin@123}
     volumes:
       - ./data:/data:ro              # put the FMB Financial Pack workbook here for seeding
     depends_on:

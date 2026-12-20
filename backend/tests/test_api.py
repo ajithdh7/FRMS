@@ -69,5 +69,19 @@ def test_compare_is_side_by_side_never_summed(client):
     up(client, "tb", TB, "AAA"); up(client, "tb", TB, "BBB")
     r = client.get("/api/compare/dashboard", params={"year": 2025}).json()
     assert r["consolidated"] is False
-    assert [e["entity"]["code"] for e in r["entities"]] == ["AAA", "BBB"]
+    codes = [e["entity"]["code"] for e in r["entities"]]
+    assert {"AAA", "BBB", "FMB", "FEN", "FCO"} <= set(codes)
     assert "total" not in r
+
+
+def test_sign_in_is_required(client):
+    client.post("/api/auth/logout")
+    client.cookies.clear()
+    assert client.get("/api/meta").status_code == 401
+    assert client.post("/api/auth/login", json={"username": "admin", "password": "wrong"}).status_code == 401
+    assert client.post("/api/auth/login", json={"username": "admin", "password": "admin@123"}).status_code == 200
+    assert client.get("/api/meta").status_code == 200
+    assert client.post("/api/auth/change-password", json={"current_password": "admin@123", "new_password": "short"}).status_code == 400
+    assert client.post("/api/auth/change-password", json={"current_password": "admin@123", "new_password": "a-better-one"}).status_code == 200
+    client.cookies.clear()
+    assert client.post("/api/auth/login", json={"username": "admin", "password": "a-better-one"}).status_code == 200

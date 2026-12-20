@@ -9,6 +9,10 @@ class Settings(BaseSettings):
     last_year: int = 2025
     # Differences at or below this amount (AED) are treated as rounding in the JV/TB reconciliation.
     recon_tolerance: float = 1.0
+    admin_user: str = "admin"
+    # Used only when the admin user is first created. Change it in the app (Change password) afterwards.
+    admin_password: str = "admin@123"
+    session_hours: int = 12
     cors_origins: str = "http://localhost:5173,http://localhost:8080"
 
     @property

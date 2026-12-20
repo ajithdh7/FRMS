@@ -3,6 +3,7 @@ export type Entity = { code: string; name: string; currency?: string; sample: bo
 export type Meta = { years: number[]; level_master_accounts: number; entities: Entity[] }
 
 async function handle<T>(r: Response): Promise<T> {
+  if (r.status === 401 && !r.url.endsWith('/auth/login')) window.dispatchEvent(new Event('frms-signed-out'))
   if (!r.ok) {
     let msg = `${r.status} ${r.statusText}`
     try { const j = await r.json(); msg = typeof j.detail === 'string' ? j.detail : JSON.stringify(j.detail ?? j) } catch { /* not json */ }

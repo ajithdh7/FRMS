@@ -22,6 +22,24 @@ export function Upload() {
   const [busy, setBusy] = useState(''), [res, setRes] = useState<Record<string, JSX.Element | null>>({})
   const ups = useData(() => ent ? api.get('/uploads', { entity: ent }) : Promise.resolve([]), [ent])
   const name = meta?.entities.find(e => e.code === ent)?.name
+  const runPack = async (f: File) => {
+    setBusy('pack'); setRes(r => ({ ...r, pack: <p className="note">Uploading {f.name} ({(f.size / 1048576).toFixed(1)} MB)…</p> }))
+    try {
+      const { job } = await api.upload('/uploads/workbook', f, { entity: ent })
+      for (;;) {
+        await new Promise(r => setTimeout(r, 2000))
+        const j = await api.get(`/uploads/jobs/${job}`)
+        setRes(r => ({ ...r, pack: <div className="note">{j.log.map((l: string, i: number) => <div key={i}>{l}</div>)}</div> }))
+        if (j.state === 'failed') { setRes(r => ({ ...r, pack: <div className="banner bad">{j.error}</div> })); break }
+        if (j.state === 'done') {
+          const x = j.result
+          setRes(r => ({ ...r, pack: <div className="banner"><b>{f.name} loaded into {name}.</b>{x.level_master ? ` Level Master: ${x.level_master.accounts} accounts.` : ''}{x.tb ? ` TB: ${x.tb.accounts} accounts.` : ''}{x.jv ? ` JV: ${x.jv.lines.toLocaleString('en-US')} lines.` : ''}{x.samples_loaded?.length ? ` Sample data loaded for ${x.samples_loaded.join(' and ')}.` : ''}</div> }))
+          bump(); break
+        }
+      }
+    } catch (e) { setRes(r => ({ ...r, pack: <div className="banner bad">{String((e as Error).message)}</div> })) }
+    setBusy('')
+  }
   const run = async (kind: 'tb' | 'jv' | 'level-master', f: File) => {
     setBusy(kind); setRes(r => ({ ...r, [kind]: null }))
     try {
@@ -49,6 +67,8 @@ export function Upload() {
         help='Your "Data JV" layout: Date, Series, Number, Type, Trans. #, Creator, Control Acct, G/L Acct/BP Code, G/L Acct/BP Name, Debit, Credit, MapCode. CSV or Excel (the sheet named Data JV, or the first sheet). Years in the file replace the same years already loaded for this entity.' />
       <FileDrop title="Final trial balance" disabled={!ent} busy={busy === 'tb'} result={res.tb ?? null} onFile={f => run('tb', f)} label={ent ? `Choose TB file for ${ent}` : 'Select an entity first'}
         help='Your "TB Engine" layout: Level 5 Code plus "YYYY Activity" and "YYYY Balance" columns, or a simple TB with Account Code, Year, Activity and Closing Balance. Codes missing from the Level Master are flagged for you to add.' /></div>
+    <FileDrop title="Whole Financial Pack workbook" disabled={!ent} busy={busy === 'pack'} result={res.pack ?? null} onFile={runPack} label={ent ? `Choose workbook for ${ent}` : 'Select an entity first'}
+      help="One .xlsx with the sheets LEVEL MASTER, TB Engine and Data JV (like the FMB Financial Pack). Loads the shared Level Master and Fixed/Variable tags, then this entity's TB and JV. A large workbook takes one to two minutes; you can keep working while it loads." />
     <FileDrop title="Level Master (shared by all entities)" busy={busy === 'level-master'} result={res['level-master'] ?? null} onFile={f => run('level-master', f)} label="Choose Level Master file"
       help="Level 5 Code, Level 5 Name … Level 1 Code, Level 1 Name. There is one master for every entity; loading a new one remaps every entity's reports without touching the JV or TB. Accounts added in the application are kept unless the file has the same code." />
     <h2>Upload history{ent ? ` for ${ent}` : ''}</h2>

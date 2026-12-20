@@ -58,6 +58,7 @@ def client():
     from app.deps import invalidate
     invalidate()
     with TestClient(app) as c:
+        assert c.post("/api/auth/login", json={"username": "admin", "password": "admin@123"}).status_code == 200
         r = c.post("/api/uploads/level-master", files={"file": ("lm.csv", LM, "text/csv")})
         assert r.status_code == 200, r.text
         yield c

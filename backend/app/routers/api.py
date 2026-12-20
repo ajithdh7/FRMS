@@ -3,13 +3,14 @@ from pydantic import BaseModel
 from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
+from ..auth import current_user
 from ..config import settings
 from ..db import get_db
 from ..deps import Books, get_books, invalidate
 from ..models import CostTag, LevelMaster, Upload
-from ..services import drill, ingest, lmreco, reports
+from ..services import drill, ingest, jobs, lmreco, reports
 
-router = APIRouter(prefix="/api")
+router = APIRouter(prefix="/api", dependencies=[Depends(current_user)])
 Year = Query(default=settings.last_year, ge=settings.first_year, le=settings.last_year)
 Month = Query(default=12, ge=1, le=12)
 
@@ -17,11 +18,6 @@ Month = Query(default=12, ge=1, le=12)
 def _month(L, y: int, m: int) -> int:
     """Part-year periods need a reconciled JV for this year and the prior year; otherwise fall back to full year."""
     return m if m == 12 or (L.has_months(y) and L.has_months(y - 1)) else 12
-
-
-@router.get("/health")
-def health():
-    return {"ok": True}
 
 
 @router.get("/meta")
@@ -247,3 +243,21 @@ def uploads(entity: str | None = None, db: Session = Depends(get_db)):
         q = q.where(Upload.entity_code == entity)
     return [{"id": u.id, "entity": u.entity_code, "kind": u.kind, "filename": u.filename, "rows": u.rows, "years": u.years,
              "created_at": u.created_at.isoformat() if u.created_at else None, "note": u.note} for u in db.scalars(q)]
+
+
+@router.post("/uploads/workbook")
+async def upload_workbook(entity: str | None = Form(None), file: UploadFile = File(...), b: Books = Depends(get_books)):
+    """The whole Financial Pack (LEVEL MASTER, TB Engine, Data JV sheets) for one entity, loaded in the background."""
+    ent = _entity_required(b, entity)
+    if not (file.filename or "").lower().endswith((".xlsx", ".xlsm")):
+        raise HTTPException(400, "Upload the Financial Pack as an .xlsx file.")
+    jid = jobs.start_workbook_import(await file.read(), file.filename or "workbook.xlsx", ent, invalidate)
+    return {"job": jid}
+
+
+@router.get("/uploads/jobs/{jid}")
+def upload_job(jid: str):
+    job = jobs.JOBS.get(jid)
+    if not job:
+        raise HTTPException(404, "Unknown upload job")
+    return job

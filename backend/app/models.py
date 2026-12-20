@@ -118,3 +118,17 @@ class JVYearStat(Base):
     credit: Mapped[float] = mapped_column(Float, default=0.0)
     dup_lines: Mapped[int] = mapped_column(Integer, default=0)
     dup_amount: Mapped[float] = mapped_column(Float, default=0.0)
+
+
+class User(Base):
+    __tablename__ = "app_user"
+    username: Mapped[str] = mapped_column(String(60), primary_key=True)
+    password_hash: Mapped[str] = mapped_column(String(300))
+    is_admin: Mapped[bool] = mapped_column(Boolean, default=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
+
+
+class AppSetting(Base):
+    __tablename__ = "app_setting"
+    key: Mapped[str] = mapped_column(String(60), primary_key=True)
+    value: Mapped[str] = mapped_column(String(500))

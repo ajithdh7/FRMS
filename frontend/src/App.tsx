@@ -1,4 +1,6 @@
-import { useEffect } from 'react'
+import { useEffect, useState } from 'react'
+import { ChangePassword, type User } from './Auth'
+import { Overlay } from './components/ui'
 import { NavLink, Route, Routes, useNavigate } from 'react-router-dom'
 import { DrillProvider } from './components/Drill'
 import { MON } from './fmt'
@@ -22,8 +24,9 @@ export function monthsOk(meta: ReturnType<typeof useApp>['meta'], entity: string
   return ents.length > 0 && ents.every(e => e.months_available?.includes(y) && e.months_available?.includes(y - 1))
 }
 
-export default function App() {
-  const { meta, entity, year, month, set } = useApp()
+export default function App({ user, signOut }: { user: User; signOut: () => void }) {
+  const { meta, entity, year, month, set, toast } = useApp()
+  const [pw, setPw] = useState(false)
   const nav = useNavigate()
   const mOk = monthsOk(meta, entity, year)
   useEffect(() => { if (meta && !mOk && month !== 12) set({ month: 12 }) }, [meta, mOk, month, set])
@@ -39,7 +42,9 @@ export default function App() {
         {meta.years.slice(1).reverse().map(y => <option key={y} value={y}>{y}</option>)}</select></label>
       <label>Period <select value={month} onChange={e => set({ month: +e.target.value })}>
         {(mOk ? [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12] : [12]).map(m => <option key={m} value={m}>{m === 12 ? 'Full year' : `Jan – ${MON[m - 1]} (YTD)`}</option>)}</select></label>
+      <span className="who">{user.username}<button className="lnk" onClick={() => setPw(true)}>Change password</button><button className="lnk" onClick={signOut}>Sign out</button></span>
     </header>
+    <Overlay open={pw} onClose={() => setPw(false)}><ChangePassword onClose={() => setPw(false)} onDone={() => { setPw(false); toast('Password changed.') }} /></Overlay>
     <div className="shell">
       <nav aria-label="Modules">{NAV.map(([g, items]) => <div key={g}><h4>{g}</h4>{items.map(([to, t]) => <NavLink key={to} to={to} end className={({ isActive }) => isActive ? 'on' : ''}>{t}</NavLink>)}</div>)}</nav>
       <main>
