@@ -1,10 +1,8 @@
 {
   "name": "FRMS",
-  "image": "mcr.microsoft.com/devcontainers/base:ubuntu",
-  "features": {
-    "ghcr.io/devcontainers/features/docker-in-docker:2": {}
-  },
-  "hostRequirements": { "cpus": 2, "memory": "8gb" },
+  // The default Codespaces image; it already runs Docker, so no extra features are needed.
+  "image": "mcr.microsoft.com/devcontainers/universal:2",
+  "hostRequirements": { "cpus": 2 },
   "forwardPorts": [8080],
   "portsAttributes": {
     "8080": { "label": "FRMS", "onAutoForward": "notify" },
