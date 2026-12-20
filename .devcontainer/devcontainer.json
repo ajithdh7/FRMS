@@ -8,7 +8,7 @@
     "8080": { "label": "FRMS", "onAutoForward": "notify" },
     "8000": { "label": "FRMS API", "onAutoForward": "silent" }
   },
-  "postStartCommand": "bash .devcontainer/start.sh > /tmp/frms-start.log 2>&1 &",
+  "postStartCommand": "bash .devcontainer/start.sh 2>&1 | tee /tmp/frms-start.log",
   "customizations": {
     "codespaces": { "openFiles": ["README.md"] }
   }
