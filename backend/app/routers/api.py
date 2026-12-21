@@ -12,7 +12,7 @@ from ..auth import current_user
 from ..config import settings
 from ..db import get_db
 from ..deps import Books, get_books, invalidate
-from ..models import CostTag, LevelMaster, Upload
+from ..models import CostTag, JVLine, LevelMaster, TBBalance, Upload
 from ..services import drill, ingest, jobs, lmreco, reports
 
 router = APIRouter(prefix="/api", dependencies=[Depends(current_user)])
@@ -302,8 +302,28 @@ def uploads(entity: str | None = None, db: Session = Depends(get_db)):
     q = select(Upload).order_by(Upload.id.desc()).limit(100)
     if entity:
         q = q.where(Upload.entity_code == entity)
+    ups = list(db.scalars(q))
+    ids = [u.id for u in ups]
+    live: dict[int, list[int]] = {}
+    for model in (TBBalance, JVLine):  # years each upload still provides (a later upload may have replaced them)
+        for uid, yr in db.execute(select(model.upload_id, model.year).where(model.upload_id.in_(ids)).distinct()):
+            live.setdefault(uid, []).append(yr)
     return [{"id": u.id, "entity": u.entity_code, "kind": u.kind, "filename": u.filename, "rows": u.rows, "years": u.years,
-             "created_at": u.created_at.isoformat() if u.created_at else None, "note": u.note} for u in db.scalars(q)]
+             "live_years": sorted(live.get(u.id, [])) if u.kind != "LM" else None,
+             "created_at": u.created_at.isoformat() if u.created_at else None, "note": u.note} for u in ups]
+
+
+@router.delete("/uploads/{upload_id}")
+def delete_upload(upload_id: int, db: Session = Depends(get_db)):
+    up = db.get(Upload, upload_id)
+    if not up:
+        raise HTTPException(404, "Upload not found")
+    try:
+        res = ingest.delete_upload(db, up)
+    except ingest.UploadError as e:
+        raise HTTPException(400, str(e))
+    invalidate()
+    return res
 
 
 @router.post("/uploads/workbook")

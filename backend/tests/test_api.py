@@ -123,3 +123,32 @@ def test_upload_in_parts_matches_whole_upload(client):
     # the parts are removed once used, and bad ids are refused
     assert client.post("/api/uploads/tb", data={"entity": "AAA", "upload_id": uid, "filename": "tb.csv"}).status_code == 400
     assert client.post("/api/uploads/parts/../etc/0", content=b"x").status_code in (400, 404)
+
+
+def test_delete_upload_removes_only_its_own_figures(client):
+    tb = up(client, "tb", TB, "AAA").json()
+    jv = up(client, "jv", JV, "AAA").json()
+    hist = {u["id"]: u for u in client.get("/api/uploads", params={"entity": "AAA"}).json()}
+    assert hist[jv["upload_id"]]["live_years"] == [2025]
+    # a second TB for the same year replaces the first, which then provides nothing
+    tb2 = up(client, "tb", TB, "AAA").json()
+    hist = {u["id"]: u for u in client.get("/api/uploads", params={"entity": "AAA"}).json()}
+    assert hist[tb["upload_id"]]["live_years"] == [] and hist[tb2["upload_id"]]["live_years"] == [2025]
+    r = client.delete(f"/api/uploads/{tb['upload_id']}").json()
+    assert r["rows_removed"] == 0
+    assert client.get("/api/entities/AAA/reports/income-statement", params={"year": 2025}).status_code == 200
+
+    # deleting the JV clears 2025's JV, so the year no longer reconciles, but the TB stays
+    r = client.delete(f"/api/uploads/{jv['upload_id']}").json()
+    assert r["rows_removed"] == 10 and r["years_cleared"] == [2025]
+    rec = client.get("/api/entities/AAA/reports/reconciliation", params={"year": 2025}).json()
+    assert not rec["report"]["loaded"]
+    assert client.delete(f"/api/uploads/{jv['upload_id']}").status_code == 404
+
+    r = client.delete(f"/api/uploads/{tb2['upload_id']}").json()
+    assert r["rows_removed"] == 8
+    ids = {u["id"] for u in client.get("/api/uploads", params={"entity": "AAA"}).json()}
+    assert not ids & {tb["upload_id"], tb2["upload_id"], jv["upload_id"]}
+
+    lm = [u for u in client.get("/api/uploads").json() if u["kind"] == "LM"][0]
+    assert client.delete(f"/api/uploads/{lm['id']}").status_code == 400

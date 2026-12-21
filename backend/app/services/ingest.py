@@ -158,7 +158,7 @@ def load_tb(db: Session, entity: str, rows: list[dict], filename: str) -> dict:
     if not vals:
         raise UploadError("No TB rows recognised. Columns found: " + ", ".join(map(str, keys)))
     yrs = sorted({y for y, _ in vals})
-    up = Upload(entity_code=entity, kind="TB", filename=filename, rows=len({c for _, c in vals}), years=",".join(map(str, yrs)))
+    up = Upload(entity_code=entity, kind="TB", filename=filename, rows=len({c for _, c in vals}), years=", ".join(map(str, yrs)))
     db.add(up)
     db.flush()
     db.execute(delete(TBBalance).where(TBBalance.entity_code == entity, TBBalance.year.in_(yrs)))
@@ -219,7 +219,7 @@ def load_jv(db: Session, entity: str, rows: list[dict], filename: str, chunk: in
     yrs = sorted(stat)
     if not yrs:
         raise UploadError("No JV lines with a readable date inside the TB years.")
-    up = Upload(entity_code=entity, kind="JV", filename=filename, rows=len(out), years=",".join(map(str, yrs)))
+    up = Upload(entity_code=entity, kind="JV", filename=filename, rows=len(out), years=", ".join(map(str, yrs)))
     db.add(up)
     db.flush()
     for model in (JVLine, JVMonthly, JVYearStat):
@@ -237,3 +237,24 @@ def load_jv(db: Session, entity: str, rows: list[dict], filename: str, chunk: in
     return {"upload_id": up.id, "lines": len(out), "years": yrs, "unreadable_dates": bad,
             "years_outside_range": sorted(outside), "codes_not_in_level_master": unmapped,
             "duplicates": {y: stat[y]["dup_lines"] for y in yrs}}
+
+
+def delete_upload(db: Session, up: Upload) -> dict:
+    """Remove a TB or JV upload and the figures it still provides.
+
+    Years that a later upload has since replaced belong to that later upload and are left alone.
+    The Level Master is shared by every entity, so it is corrected by loading a new file, not deleted."""
+    if up.kind == "LM":
+        raise UploadError("The Level Master is shared by every entity and can't be deleted. Load a corrected Level Master file instead.")
+    if up.kind == "TB":
+        years = sorted(db.scalars(select(TBBalance.year).where(TBBalance.upload_id == up.id).distinct()))
+        rows = db.execute(delete(TBBalance).where(TBBalance.upload_id == up.id)).rowcount
+    else:
+        years = sorted(db.scalars(select(JVLine.year).where(JVLine.upload_id == up.id).distinct()))
+        rows = db.execute(delete(JVLine).where(JVLine.upload_id == up.id)).rowcount
+        for model in (JVMonthly, JVYearStat):
+            db.execute(delete(model).where(model.entity_code == up.entity_code, model.year.in_(years)))
+    res = {"id": up.id, "kind": up.kind, "entity": up.entity_code, "filename": up.filename, "rows_removed": rows, "years_cleared": years}
+    db.delete(up)
+    db.commit()
+    return res

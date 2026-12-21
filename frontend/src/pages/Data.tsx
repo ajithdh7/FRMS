@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { Fragment, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { api } from '../api'
 import { useDrill } from '../components/Drill'
@@ -16,12 +16,25 @@ function FileDrop({ title, help, label, disabled, onFile, busy, result }: { titl
     {busy && <div className="prog"><i style={{ width: '60%' }} /></div>}{result}</div>
 }
 
+/** 2015, 2016, 2017, 2019 → 2015–2017, 2019 */
+const yearSpan = (ys: number[]) => ys.reduce<number[][]>((g, y) => { const l = g[g.length - 1]; if (l && y === l[1] + 1) l[1] = y; else g.push([y, y]); return g }, []).map(([a, b]) => a === b ? `${a}` : `${a}–${b}`).join(', ')
+
 export function Upload() {
   const { meta, bump, set } = useApp()
   const [ent, setEnt] = useState('')
   const [busy, setBusy] = useState(''), [res, setRes] = useState<Record<string, JSX.Element | null>>({})
   const ups = useData(() => ent ? api.get('/uploads', { entity: ent }) : Promise.resolve([]), [ent])
   const name = meta?.entities.find(e => e.code === ent)?.name
+  const [ask, setAsk] = useState(0), [del, setDel] = useState<JSX.Element | null>(null)
+  const remove = async (u: any) => {
+    setBusy('delete'); setDel(null)
+    try {
+      const r = await api.send('DELETE', `/uploads/${u.id}`)
+      setDel(<div className="banner"><b>Upload {r.id} ({r.filename}) deleted.</b>{r.years_cleared.length ? ` ${r.kind} for ${yearSpan(r.years_cleared)} is now empty for ${r.entity}: upload the correct file to fill it again.` : ' It no longer provided any figures, so no data changed.'}</div>)
+      bump()
+    } catch (e) { setDel(<div className="banner bad">{String((e as Error).message)}</div>) }
+    setAsk(0); setBusy('')
+  }
   const runPack = async (f: File) => {
     setBusy('pack'); setRes(r => ({ ...r, pack: <p className="note">Uploading {f.name} ({(f.size / 1048576).toFixed(1)} MB)…</p> }))
     try {
@@ -65,8 +78,16 @@ export function Upload() {
     <FileDrop title="Level Master (shared by all entities)" busy={busy === 'level-master'} result={res['level-master'] ?? null} onFile={f => run('level-master', f)} label="Choose Level Master file"
       help="Level 5 Code, Level 5 Name … Level 1 Code, Level 1 Name. There is one master for every entity; loading a new one remaps every entity's reports without touching the JV or TB. Accounts added in the application are kept unless the file has the same code." />
     <h2>Upload history{ent ? ` for ${ent}` : ''}</h2>
-    {!ent ? <p className="note">Select a legal entity to see its uploads.</p> : <Loading state={ups}>{() => <div className="scroll" style={{ marginTop: 10 }}><table className="stack"><thead><tr><th>Version</th><th className="l">Type</th><th className="l">File</th><th>Rows</th><th className="l">Years</th><th className="l">Uploaded</th></tr></thead><tbody>
-      {(ups.data as any[]).map(u => <tr key={u.id}><td>{u.id}</td><td className="l">{u.kind}</td><td className="l">{u.filename}</td><td>{u.rows.toLocaleString('en-US')}</td><td className="l">{u.years}</td><td className="l">{u.created_at?.replace('T', ' ').slice(0, 16)}</td></tr>)}
+    {del}
+    {!ent ? <p className="note">Select a legal entity to see its uploads.</p> : <Loading state={ups}>{() => <div className="scroll" style={{ marginTop: 10 }}><table className="stack"><thead><tr><th>Version</th><th className="l">Type</th><th className="l">File</th><th>Rows</th><th className="l">Years in use</th><th className="l">Uploaded</th><th className="l"><span className="sr">Actions</span></th></tr></thead><tbody>
+      {(ups.data as any[]).map(u => <Fragment key={u.id}><tr className={ask === u.id ? 'askrow' : ''}><td>{u.id}</td><td className="l">{u.kind}</td><td className="l">{u.filename}</td><td>{u.rows.toLocaleString('en-US')}</td>
+        <td className="l">{u.kind === 'LM' ? <span className="note">Shared master</span> : u.live_years?.length ? yearSpan(u.live_years) : <span className="note">Replaced by a later upload</span>}</td>
+        <td className="l">{u.created_at?.replace('T', ' ').slice(0, 16)}</td>
+        <td className="l">{u.kind !== 'LM' && <button className="btn sm" disabled={!!busy || ask === u.id} onClick={() => setAsk(u.id)} aria-label={`Delete upload ${u.id}, ${u.filename}`}>Delete</button>}</td></tr>
+        {ask === u.id && <tr className="askrow"><td colSpan={7} className="l"><div className="confirm">
+          <span>{u.live_years?.length ? <>Delete upload {u.id} and clear <b>{ent} {u.kind} for {yearSpan(u.live_years)}</b>? Those years stay empty until you upload the correct file.</> : <>Upload {u.id} no longer provides any figures. Remove it from the history?</>}</span>
+          <button className="btn sm bad" disabled={!!busy} onClick={() => remove(u)}>{busy === 'delete' ? 'Deleting…' : 'Delete'}</button>
+          <button className="btn sm" disabled={!!busy} onClick={() => setAsk(0)}>Keep</button></div></td></tr>}</Fragment>)}
     </tbody></table></div>}</Loading>}
   </>
 }

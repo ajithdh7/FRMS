@@ -106,3 +106,8 @@ a.navlink{display:block}
 .login form{width:min(400px,100%);background:var(--bg)}
 .who{margin-left:auto;display:flex;gap:10px;align-items:center;font-size:14px}
 .lnk{background:none;border:0;color:#fff;text-decoration:underline;padding:4px;font-size:13px;min-height:auto}
+.btn.bad{background:var(--red);color:light-dark(#fff,#0f1217);border-color:var(--red);font-weight:600}
+.btn:disabled{opacity:.5}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+tr.askrow td{background:var(--redtint)}
+.confirm{display:flex;flex-wrap:wrap;gap:8px;align-items:center;font-size:14px;white-space:normal}.confirm span{flex:1 1 320px}
