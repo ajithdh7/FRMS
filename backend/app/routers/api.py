@@ -1,4 +1,9 @@
-from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile
+import re
+import tempfile
+import time
+from pathlib import Path
+
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Request, UploadFile
 from pydantic import BaseModel
 from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
@@ -192,6 +197,57 @@ def set_tags(body: Tags, db: Session = Depends(get_db)):
 
 
 # ---------- uploads ----------
+# Large files are sent in parts (see frontend api.upload) because proxies in front of the
+# app, such as GitHub Codespaces port forwarding, refuse big request bodies with HTTP 413.
+PARTS_DIR = Path(tempfile.gettempdir()) / "frms-parts"
+PART_MAX = 16 * 1024 * 1024
+UPLOAD_MAX = 600 * 1024 * 1024
+
+
+def _part_path(upload_id: str) -> Path:
+    if not re.fullmatch(r"[0-9a-f]{32}", upload_id or ""):
+        raise HTTPException(400, "Bad upload id")
+    return PARTS_DIR / upload_id
+
+
+@router.post("/uploads/parts/{upload_id}/{index}")
+async def upload_part(upload_id: str, index: int, request: Request):
+    path = _part_path(upload_id)
+    PARTS_DIR.mkdir(parents=True, exist_ok=True)
+    if index == 0:
+        cutoff = time.time() - 86400
+        for old in PARTS_DIR.iterdir():
+            if old.stat().st_mtime < cutoff:
+                old.unlink(missing_ok=True)
+        path.unlink(missing_ok=True)
+    elif not path.exists():
+        raise HTTPException(400, "Upload parts arrived out of order. Try the upload again.")
+    data = await request.body()
+    if len(data) > PART_MAX:
+        raise HTTPException(413, "Upload part too large")
+    if (path.stat().st_size if path.exists() else 0) + len(data) > UPLOAD_MAX:
+        path.unlink(missing_ok=True)
+        raise HTTPException(413, "File is larger than 600 MB")
+    with open(path, "ab") as f:
+        f.write(data)
+    return {"received": path.stat().st_size}
+
+
+async def _payload(file: UploadFile | None, upload_id: str | None, filename: str | None, default: str) -> tuple[bytes, str]:
+    """The uploaded file, sent either whole or in parts."""
+    if file is not None:
+        return await file.read(), file.filename or default
+    if upload_id:
+        path = _part_path(upload_id)
+        if not path.exists():
+            raise HTTPException(400, "Upload not found. Try the upload again.")
+        try:
+            return path.read_bytes(), filename or default
+        finally:
+            path.unlink(missing_ok=True)
+    raise HTTPException(422, "No file uploaded")
+
+
 def _entity_required(b: Books, entity: str | None) -> str:
     if not entity:
         raise HTTPException(422, "Select the legal entity before uploading a JV dump or TB.")
@@ -201,11 +257,13 @@ def _entity_required(b: Books, entity: str | None) -> str:
 
 
 @router.post("/uploads/tb")
-async def upload_tb(entity: str | None = Form(None), file: UploadFile = File(...), b: Books = Depends(get_books)):
+async def upload_tb(entity: str | None = Form(None), file: UploadFile | None = File(None),
+                    upload_id: str | None = Form(None), filename: str | None = Form(None), b: Books = Depends(get_books)):
     ent = _entity_required(b, entity)
     try:
-        rows = ingest.read_rows(await file.read(), file.filename or "tb.csv", "TB Engine")
-        res = ingest.load_tb(b.db, ent, rows, file.filename or "")
+        data, name = await _payload(file, upload_id, filename, "tb.csv")
+        rows = ingest.read_rows(data, name, "TB Engine")
+        res = ingest.load_tb(b.db, ent, rows, name)
     except ingest.UploadError as e:
         raise HTTPException(400, str(e))
     invalidate()
@@ -213,11 +271,13 @@ async def upload_tb(entity: str | None = Form(None), file: UploadFile = File(...
 
 
 @router.post("/uploads/jv")
-async def upload_jv(entity: str | None = Form(None), file: UploadFile = File(...), b: Books = Depends(get_books)):
+async def upload_jv(entity: str | None = Form(None), file: UploadFile | None = File(None),
+                    upload_id: str | None = Form(None), filename: str | None = Form(None), b: Books = Depends(get_books)):
     ent = _entity_required(b, entity)
     try:
-        rows = ingest.read_rows(await file.read(), file.filename or "jv.csv", "Data JV")
-        res = ingest.load_jv(b.db, ent, rows, file.filename or "")
+        data, name = await _payload(file, upload_id, filename, "jv.csv")
+        rows = ingest.read_rows(data, name, "Data JV")
+        res = ingest.load_jv(b.db, ent, rows, name)
     except ingest.UploadError as e:
         raise HTTPException(400, str(e))
     invalidate()
@@ -226,10 +286,12 @@ async def upload_jv(entity: str | None = Form(None), file: UploadFile = File(...
 
 
 @router.post("/uploads/level-master")
-async def upload_lm(file: UploadFile = File(...), db: Session = Depends(get_db)):
+async def upload_lm(file: UploadFile | None = File(None), upload_id: str | None = Form(None),
+                    filename: str | None = Form(None), db: Session = Depends(get_db)):
     try:
-        rows = ingest.read_rows(await file.read(), file.filename or "lm.csv", "LEVEL MASTER")
-        res = ingest.load_level_master(db, rows, file.filename or "")
+        data, name = await _payload(file, upload_id, filename, "lm.csv")
+        rows = ingest.read_rows(data, name, "LEVEL MASTER")
+        res = ingest.load_level_master(db, rows, name)
     except ingest.UploadError as e:
         raise HTTPException(400, str(e))
     invalidate()
@@ -246,12 +308,14 @@ def uploads(entity: str | None = None, db: Session = Depends(get_db)):
 
 
 @router.post("/uploads/workbook")
-async def upload_workbook(entity: str | None = Form(None), file: UploadFile = File(...), b: Books = Depends(get_books)):
+async def upload_workbook(entity: str | None = Form(None), file: UploadFile | None = File(None),
+                    upload_id: str | None = Form(None), filename: str | None = Form(None), b: Books = Depends(get_books)):
     """The whole Financial Pack (LEVEL MASTER, TB Engine, Data JV sheets) for one entity, loaded in the background."""
     ent = _entity_required(b, entity)
-    if not (file.filename or "").lower().endswith((".xlsx", ".xlsm")):
+    data, name = await _payload(file, upload_id, filename, "workbook.xlsx")
+    if not name.lower().endswith((".xlsx", ".xlsm")):
         raise HTTPException(400, "Upload the Financial Pack as an .xlsx file.")
-    jid = jobs.start_workbook_import(await file.read(), file.filename or "workbook.xlsx", ent, invalidate)
+    jid = jobs.start_workbook_import(data, name, ent, invalidate)
     return {"job": jid}
 
 

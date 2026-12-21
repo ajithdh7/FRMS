@@ -85,3 +85,19 @@ def test_sign_in_is_required(client):
     assert client.post("/api/auth/change-password", json={"current_password": "admin@123", "new_password": "a-better-one"}).status_code == 200
     client.cookies.clear()
     assert client.post("/api/auth/login", json={"username": "admin", "password": "a-better-one"}).status_code == 200
+
+
+def test_upload_in_parts_matches_whole_upload(client):
+    """Large files go up in parts so proxies with a body limit (HTTP 413) don't refuse them."""
+    whole = up(client, "tb", TB, "AAA").json()
+    body = TB.encode() if isinstance(TB, str) else TB
+    uid = "0123456789abcdef0123456789abcdef"
+    mid = len(body) // 2
+    assert client.post(f"/api/uploads/parts/{uid}/0", content=body[:mid]).status_code == 200
+    assert client.post(f"/api/uploads/parts/{uid}/1", content=body[mid:]).json()["received"] == len(body)
+    parts = client.post("/api/uploads/tb", data={"entity": "AAA", "upload_id": uid, "filename": "tb.csv"}).json()
+    assert parts["not_in_level_master"] == whole["not_in_level_master"]
+    assert {k: v for k, v in parts.items() if k != "upload_id"} == {k: v for k, v in whole.items() if k != "upload_id"}
+    # the parts are removed once used, and bad ids are refused
+    assert client.post("/api/uploads/tb", data={"entity": "AAA", "upload_id": uid, "filename": "tb.csv"}).status_code == 400
+    assert client.post("/api/uploads/parts/../etc/0", content=b"x").status_code in (400, 404)
