@@ -42,6 +42,7 @@ REPORTS = {
     "trial-balance": lambda L, y, m: reports.trial_balance(L, y, m),
     "ratios": lambda L, y, m: reports.ratios(L, y, m),
     "break-even": lambda L, y, m: reports.break_even(L, y, m),
+    "cfo": lambda L, y, m: reports.cfo(L, y, m),
     "trend": lambda L, y, m: reports.trend(L, y),
     "monthly": lambda L, y, m: reports.monthly(L, y),
     "dashboard": lambda L, y, m: reports.dashboard(L, y, m),

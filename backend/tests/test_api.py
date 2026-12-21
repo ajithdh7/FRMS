@@ -152,3 +152,19 @@ def test_delete_upload_removes_only_its_own_figures(client):
 
     lm = [u for u in client.get("/api/uploads").json() if u["kind"] == "LM"][0]
     assert client.delete(f"/api/uploads/{lm['id']}").status_code == 400
+
+
+def test_cfo_dashboard(client):
+    up(client, "tb", TB, "AAA")
+    up(client, "jv", JV, "AAA")
+    r = client.get("/api/entities/AAA/reports/cfo", params={"year": 2025, "month": 12}).json()["report"]
+    c = r["cy"]
+    assert c["rev"] == 1000 and c["np"] == 300 and c["ebitda"] == 300
+    assert abs(c["npm"] - .3) < 1e-9 and c["cash_conv"] is not None
+    # the profit bridge starts at last year's profit and ends at this year's
+    assert r["np_bridge"][0]["value"] == 0 and r["np_bridge"][-1]["value"] == 300
+    assert sum(s["value"] for s in r["np_bridge"][1:-1]) == 300
+    assert {q["topic"] for q in r["qa"]} >= {"Growth", "Profitability", "Cash", "Liquidity", "Leverage", "Returns", "Data quality"}
+    assert all(q["tone"] in ("good", "watch", "bad") for q in r["qa"])
+    many = client.get("/api/compare/cfo", params={"year": 2025}).json()
+    assert {"AAA", "BBB"} <= {e["entity"]["code"] for e in many["entities"]} and many["consolidated"] is False and "total" not in many

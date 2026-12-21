@@ -308,3 +308,170 @@ def recon_report(L: Ledger, y: int) -> dict:
             "accounts": len(L.tb), "accounts_reconciled": len(L.tb) - len(r.rows), "checks": checks,
             "exceptions": [{**x, "jv": round(x["jv"], 2), "tb": round(x["tb"], 2), "diff": round(x["diff"], 2)} for x in r.rows[:200]],
             "exception_count": len(r.rows), "unmapped_tb": r.unmapped_tb, "unmapped_jv": r.unmapped_jv}
+
+
+# ---------- CFO / FP&A dashboard ----------
+def _chg(a, b):
+    return _div(a - b, abs(b)) if a is not None and b is not None and b else None
+
+
+def _cfo_kpis(r: dict, cf: dict) -> dict:
+    """Headline figures for one period; ratios are annualised for part-year periods."""
+    ann = 365 / r["days"]
+    ebitda = r["pbt"] + r["fin"] + r["dep"]
+    capex = cf["fa"] + cf["ia"]           # cash spent on fixed and intangible assets (negative = outflow)
+    net_debt = r["bor"] - r["cash"]
+    capital = r["te"] + r["bor"]
+    k = {"rev": r["rev"], "gp": r["gp"], "ebitda": ebitda, "ebit": r["ebit"], "np": r["np"],
+         "gpm": _div(r["gp"], r["rev"]), "ebitdam": _div(ebitda, r["rev"]), "npm": _div(r["np"], r["rev"]),
+         "opex": -r["opc"], "opex_ratio": _div(-r["opc"], r["rev"]),
+         "cfo": cf["cfo"], "capex": capex, "fcf": cf["cfo"] + capex, "cash_conv": _div(cf["cfo"], r["np"]) if r["np"] > 0 else None,
+         "cash": r["cash"], "bor": r["bor"], "net_debt": net_debt, "nd_ebitda": _div(net_debt, ebitda * ann) if ebitda > 0 else None,
+         "icov": _div(r["pbt"] + r["fin"], r["fin"]) if r["fin"] > 0 else None,
+         "ta": r["ta"], "tl": r["tl"], "te": r["te"], "wc": r["ca"] - r["cl"],
+         "cr": _div(r["ca"], r["cl"]), "qr": _div(r["ca"] - r["inv"], r["cl"]), "cashr": _div(r["cash"], r["cl"]),
+         "de": _div(r["tl"], r["te"]), "eqr": _div(r["te"], r["ta"]),
+         "roe": _div(r["np"] * ann, r["te"]) if r["te"] > 0 else None, "roa": _div(r["np"] * ann, r["ta"]),
+         "roce": _div(r["ebit"] * ann, capital) if capital > 0 else None,
+         "at": _div(r["rev"] * ann, r["ta"]), "em": _div(r["ta"], r["te"]) if r["te"] > 0 else None,
+         "dso": _div(r["trec"] * r["days"], r["rev"]), "dio": _div(r["inv"] * r["days"], -r["cos"]), "dpo": _dpo(r),
+         "rpd": r["rpd"], "rpd_ta": _div(r["rpd"], r["ta"]), "check": r["check"]}
+    k["ccc"] = None if None in (k["dso"], k["dio"], k["dpo"]) else k["dso"] + k["dio"] - k["dpo"]
+    return {x: (round(v, 2) if isinstance(v, float) and abs(v) >= 1000 else v) for x, v in k.items()}
+
+
+def _money(v: float) -> str:
+    v = 0.0 if abs(v) < .5 else v
+    a = abs(v)
+    s = f"{a / 1e6:,.1f}m" if a >= 1e6 else f"{a / 1e3:,.0f}k" if a >= 1e3 else f"{a:,.0f}"
+    return f"AED {'-' if v < 0 else ''}{s}"
+
+
+def _p(v, d=1):
+    return "n/a" if v is None else f"{v * 100:.{d}f}%"
+
+
+def _pp(a, b):
+    return "" if a is None or b is None else f"{(a - b) * 100:+.1f} pts"
+
+
+def _shareholder_qa(c: dict, p: dict, be: dict, cagr, status: str, label: str, plabel: str) -> list[dict]:
+    """Answers to the questions an informed shareholder asks, in plain words, from the figures."""
+    qa = []
+
+    def add(topic, q, tone, headline, detail):
+        qa.append({"topic": topic, "question": q, "tone": tone, "headline": headline, "answer": detail})
+
+    g = _chg(c["rev"], p["rev"])
+    add("Growth", "Is the business growing?",
+        "good" if (g or 0) > .05 else "bad" if (g or 0) < -.05 else "watch",
+        f"Revenue {'up' if (g or 0) >= 0 else 'down'} {_p(abs(g)) if g is not None else 'n/a'}",
+        f"Revenue was {_money(c['rev'])} in {label} against {_money(p['rev'])} in {plabel}."
+        + (f" Over the last five years it grew {_p(cagr)} a year on average." if cagr is not None and cagr >= 0 else
+           f" Over the last five years it shrank {_p(-cagr)} a year on average." if cagr is not None else ""))
+    add("Profitability", "Is it profitable, and are margins holding?",
+        "bad" if c["np"] < 0 else "good" if (c["npm"] or 0) >= .05 and (c["gpm"] or 0) >= (p["gpm"] or 0) - .02 else "watch",
+        f"Net margin {_p(c['npm'])} ({_pp(c['npm'], p['npm']) or 'no prior year'})",
+        f"Gross margin is {_p(c['gpm'])} ({_pp(c['gpm'], p['gpm'])}), EBITDA margin {_p(c['ebitdam'])} and net profit "
+        f"{_money(c['np'])}. Operating costs take {_p(c['opex_ratio'])} of revenue against {_p(p['opex_ratio'])} a year earlier.")
+    conv = c["cash_conv"]
+    add("Cash", "Is profit turning into cash?",
+        "bad" if c["cfo"] < 0 else "good" if conv is not None and conv >= .8 else "watch",
+        f"Operating cash flow {_money(c['cfo'])}" + (f", {_p(conv, 0)} of net profit" if conv is not None else ""),
+        f"After {_money(-c['capex'])} of capital spending, free cash flow is {_money(c['fcf'])}. "
+        + ("Cash conversion above 80% means profits are backed by cash." if conv is not None and conv >= .8 else
+           "Less cash than profit came in: check receivables, inventory and contract balances." if c["np"] > 0 else
+           "The business made a loss, so cash conversion is not meaningful."))
+    cr = c["cr"]
+    add("Liquidity", "Can it pay its bills over the next 12 months?",
+        "good" if (cr or 0) >= 1.5 else "watch" if (cr or 0) >= 1 else "bad",
+        f"Current ratio {cr:.2f} : 1" if cr is not None else "Current ratio n/a",
+        f"Quick ratio {c['qr']:.2f} : 1 and cash covers {_p(c['cashr'])} of current liabilities. Working capital is {_money(c['wc'])}."
+        if c["qr"] is not None and c["cashr"] is not None else f"Working capital is {_money(c['wc'])}.")
+    nd = c["nd_ebitda"]
+    add("Leverage", "How much debt is it carrying?",
+        "bad" if c["te"] <= 0 or (nd is not None and nd > 3) else "good" if c["net_debt"] <= 0 or (nd is not None and nd <= 1.5) else "watch",
+        "Net cash " + _money(-c["net_debt"]) if c["net_debt"] <= 0 else f"Net debt {_money(c['net_debt'])}" + (f", {nd:.1f}× EBITDA" if nd is not None else ""),
+        f"Borrowings are {_money(c['bor'])} against cash of {_money(c['cash'])}. Total liabilities are {c['de']:.2f} times equity"
+        + (f" and operating profit covers net finance costs {c['icov']:.1f} times." if c["icov"] is not None else ".") if c["de"] is not None else
+        "Equity is zero or negative, so gearing can't be measured.")
+    roe = c["roe"]
+    driver = ""
+    if roe is not None and p["roe"] is not None and None not in (c["npm"], p["npm"], c["at"], p["at"], c["em"], p["em"]):
+        moves = {"margin": c["npm"] / p["npm"] - 1 if p["npm"] else 0, "asset turnover": c["at"] / p["at"] - 1 if p["at"] else 0,
+                 "leverage": c["em"] / p["em"] - 1 if p["em"] else 0}
+        key = max(moves, key=lambda x: abs(moves[x]))
+        driver = f" The biggest change came from {key} ({moves[key] * 100:+.0f}%)."
+    add("Returns", "What return is it making on shareholders' money?",
+        "good" if (roe or 0) >= .15 else "watch" if (roe or 0) >= .05 else "bad",
+        f"Return on equity {_p(roe)}" + (f" ({_pp(roe, p['roe'])})" if p["roe"] is not None else ""),
+        f"ROE = net margin {_p(c['npm'])} × asset turnover {c['at']:.2f}× × equity multiplier {c['em']:.2f}×. Return on capital employed is {_p(c['roce'])}.{driver}"
+        if None not in (c["at"], c["em"]) else "Equity is zero or negative, so ROE can't be measured.")
+    ccc, pccc = c["ccc"], p["ccc"]
+    add("Efficiency", "How quickly does it collect cash from customers?",
+        "good" if ccc is not None and pccc is not None and ccc <= pccc else "watch",
+        f"Cash cycle {ccc:.0f} days" + (f" ({ccc - pccc:+.0f} days)" if pccc is not None else "") if ccc is not None else f"Receivable days {c['dso']:.0f}" if c["dso"] is not None else "Cash cycle n/a",
+        "Customers pay in {dso} days, stock is held {dio} days and suppliers are paid in {dpo} days.".format(
+            dso="n/a" if c["dso"] is None else f"{c['dso']:.0f}", dio="n/a" if c["dio"] is None else f"{c['dio']:.0f}",
+            dpo="n/a" if c["dpo"] is None else f"{c['dpo']:.0f}"))
+    mos = be.get("mos_pct")
+    add("Resilience", "How far could revenue fall before it makes a loss?",
+        "good" if (mos or 0) >= .2 else "watch" if (mos or 0) > 0 else "bad",
+        f"Margin of safety {_p(mos)}" if mos is not None else "Break-even n/a",
+        f"Break-even revenue is {_money(be['break_even'])} with a contribution margin of {_p(be['cm'])}, based on the Fixed and Variable tags in the Level Master."
+        if be.get("break_even") is not None else "Tag cost lines as Fixed or Variable to measure break-even.")
+    rp = c["rpd_ta"]
+    if rp is not None and rp > .01:
+        add("Related parties", "How much is owed by related parties?", "bad" if rp > .25 else "watch" if rp > .1 else "good",
+            f"{_p(rp)} of total assets", f"Related parties owe {_money(c['rpd'])}. Balances like these are shown per entity and never netted across the group.")
+    add("Data quality", "Can we rely on these numbers?",
+        "good" if status == "Validated" else "watch" if status == "TB only" else "bad",
+        status, "The JV dump agrees to the final TB on every account and every code is in the Level Master." if status == "Validated" else
+        "Figures come from the final TB; the JV dump doesn't fully agree to it yet. See JV and TB reconciliation." if status == "Exceptions" else
+        "Figures come from the final TB only; no JV dump is loaded for this year.")
+    return qa
+
+
+def cfo(L: Ledger, y: int, m: int) -> dict:
+    a, b = L.key_figures(y, m), L.key_figures(y - 1, m)
+    cfa, cfb = cash_flow_figures(L, y, m), cash_flow_figures(L, y - 1, m)
+    c, p = _cfo_kpis(a, cfa), _cfo_kpis(b, cfb)
+    be = break_even(L, y, m)
+    years = []
+    for z in range(y - 4, y + 1):
+        if z < L.y0 or not L.has_data(z):
+            continue
+        r, cf = L.key_figures(z, 12), cash_flow_figures(L, z, 12)
+        k = _cfo_kpis(r, cf)
+        years.append({"year": z, **{x: k[x] for x in ("rev", "gp", "ebitda", "np", "cfo", "fcf", "gpm", "ebitdam", "npm", "roe", "cr", "de", "ccc", "net_debt")}})
+    cagr = None
+    if len(years) >= 2 and years[0]["rev"] > 0 and years[-1]["rev"] > 0:
+        cagr = (years[-1]["rev"] / years[0]["rev"]) ** (1 / (years[-1]["year"] - years[0]["year"])) - 1
+    # net profit bridge, prior period to this one (income-statement values: costs are negative)
+    bridge = [{"label": f"Net profit {period_label(y - 1, m)}", "kind": "total", "value": round(b["np"], 2)}]
+    for k, label in (("rev", "Revenue"), ("cos", "Cost of sales"), ("opc", "Operating costs"), ("nonop", "Non-operating"), ("tax", "Tax")):
+        bridge.append({"label": label, "kind": "delta", "value": round(a[k] - b[k], 2)})
+    bridge.append({"label": f"Net profit {period_label(y, m)}", "kind": "total", "value": round(a["np"], 2)})
+    cash_bridge = [{"label": "Net profit", "kind": "delta", "value": round(cfa["np"], 2)},
+                   {"label": "Depreciation", "kind": "delta", "value": round(cfa["dep"], 2)},
+                   {"label": "Working capital", "kind": "delta", "value": round(sum(cfa[k] for k in ("inv", "rec", "dfc", "pay", "dtc", "prov")), 2)},
+                   {"label": "Operating cash flow", "kind": "total", "value": round(cfa["cfo"], 2)},
+                   {"label": "Investing", "kind": "delta", "value": round(cfa["cfi"], 2)},
+                   {"label": "Financing", "kind": "delta", "value": round(cfa["cff"], 2)},
+                   {"label": "Net change in cash", "kind": "total", "value": round(cfa["net"], 2)}]
+    # biggest cost lines (Level 3) and how they moved
+    costs = []
+    for nid, n in L.h.tree.items():
+        if n.lvl != 3 or f"1:{L.h.acc[L.h.leaf[nid][0]].c1}" not in (L1["cos"], L1["opc"]):
+            continue
+        cy, py = -L.isv(nid, y, m), -L.isv(nid, y - 1, m)
+        if abs(cy) > .5 or abs(py) > .5:
+            costs.append({"id": nid, "code": n.code, "name": n.name, "cy": round(cy, 2), "py": round(py, 2), "change": round(cy - py, 2),
+                          "pct_rev": _div(cy, a["rev"]), "tag": L.h.tags.get(n.code)})
+    costs.sort(key=lambda x: -abs(x["cy"]))
+    label, plabel = period_label(y, m), period_label(y - 1, m)
+    return {"period": label, "prior": plabel, "annualised": m < 12, "cy": c, "py": p,
+            "break_even": {k: be[k] for k in ("break_even", "be_pct", "mos", "mos_pct", "cm", "fixed", "variable")},
+            "trend": years, "rev_cagr": cagr, "np_bridge": bridge, "cash_bridge": cash_bridge,
+            "costs": costs[:8], "movers": sorted(costs, key=lambda x: -abs(x["change"]))[:5],
+            "qa": _shareholder_qa(c, p, be, cagr, L.status(y), label, plabel)}

@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { CfoDashboard } from './pages/Cfo'
 import { ChangePassword, type User } from './Auth'
 import { Overlay } from './components/ui'
 import { NavLink, Route, Routes, useNavigate } from 'react-router-dom'
@@ -12,7 +13,7 @@ import { Reconciliation, Upload } from './pages/Data'
 import { useApp } from './state'
 
 const NAV: [string, [string, string][]][] = [
-  ['Start', [['/', 'Home'], ['/dashboard', 'Main dashboard']]],
+  ['Start', [['/', 'Home'], ['/dashboard', 'Main dashboard'], ['/cfo', 'CFO dashboard']]],
   ['Financial statements', [['/income-statement', 'Income statement'], ['/balance-sheet', 'Balance sheet'], ['/cash-flow', 'Cash flow'], ['/trial-balance', 'Trial balance']]],
   ['Analysis', [['/ratios', 'Ratios and break-even'], ['/trend', 'Five-year trend'], ['/monthly', 'Monthly analysis']]],
   ['Data and control', [['/upload', 'Upload TB and JV'], ['/reconciliation', 'JV and TB reconciliation'], ['/level-master/reconciliation', 'Level Master reconciliation'], ['/level-master', 'Level master']]],
@@ -51,6 +52,7 @@ export default function App({ user, signOut }: { user: User; signOut: () => void
         <Routes>
           <Route path="/" element={<Home />} />
           <Route path="/dashboard" element={<Dashboard />} />
+          <Route path="/cfo" element={<CfoDashboard />} />
           <Route path="/income-statement" element={<IncomeStatement />} />
           <Route path="/balance-sheet" element={<BalanceSheet />} />
           <Route path="/cash-flow" element={<CashFlow />} />
