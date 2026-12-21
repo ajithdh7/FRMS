@@ -39,4 +39,15 @@ export const api = {
     }
     return fetch(`/api${path}`, { method: 'POST', body: fd }).then(r => handle<T>(r))
   },
+  /** Uploads load in the background (a long request would be cut off with HTTP 504); poll until the job ends. */
+  job: async <T = any>(jid: string, onLog: (log: string[]) => void = () => {}): Promise<T> => {
+    for (let misses = 0; ;) {
+      await new Promise(r => setTimeout(r, 2000))
+      let j: any
+      try { j = await api.get(`/uploads/jobs/${jid}`); misses = 0 } catch (e) { if (++misses > 5) throw e; continue }
+      onLog(j.log ?? [])
+      if (j.state === 'failed') throw new Error(j.error)
+      if (j.state === 'done') return j.result as T
+    }
+  },
 }

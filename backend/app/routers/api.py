@@ -260,42 +260,41 @@ def _entity_required(b: Books, entity: str | None) -> str:
 async def upload_tb(entity: str | None = Form(None), file: UploadFile | None = File(None),
                     upload_id: str | None = Form(None), filename: str | None = Form(None), b: Books = Depends(get_books)):
     ent = _entity_required(b, entity)
-    try:
-        data, name = await _payload(file, upload_id, filename, "tb.csv")
-        rows = ingest.read_rows(data, name, "TB Engine")
-        res = ingest.load_tb(b.db, ent, rows, name)
-    except ingest.UploadError as e:
-        raise HTTPException(400, str(e))
-    invalidate()
-    return {"entity": ent, **res}
+    data, name = await _payload(file, upload_id, filename, "tb.csv")
+
+    def work(db, log):
+        log(f"{ent} TB: reading {name} …")
+        res = ingest.load_tb(db, ent, ingest.read_rows(data, name, "TB Engine"), name)
+        return {"entity": ent, **res}
+    return {"job": jobs.start("tb", ent, name, work, invalidate)}
 
 
 @router.post("/uploads/jv")
 async def upload_jv(entity: str | None = Form(None), file: UploadFile | None = File(None),
                     upload_id: str | None = Form(None), filename: str | None = Form(None), b: Books = Depends(get_books)):
     ent = _entity_required(b, entity)
-    try:
-        data, name = await _payload(file, upload_id, filename, "jv.csv")
+    data, name = await _payload(file, upload_id, filename, "jv.csv")
+
+    def work(db, log):
+        log(f"{ent} JV: reading {name} (a large dump can take a few minutes) …")
         rows = ingest.read_rows(data, name, "Data JV")
-        res = ingest.load_jv(b.db, ent, rows, name)
-    except ingest.UploadError as e:
-        raise HTTPException(400, str(e))
-    invalidate()
-    L = Books(b.db).ledger(ent)
-    return {"entity": ent, **res, "status": {y: L.status(y) for y in res["years"]}}
+        log(f"{ent} JV: {len(rows):,} rows read, loading …")
+        res = ingest.load_jv(db, ent, rows, name)
+        invalidate()
+        L = Books(db).ledger(ent)
+        return {"entity": ent, **res, "status": {y: L.status(y) for y in res["years"]}}
+    return {"job": jobs.start("jv", ent, name, work, invalidate)}
 
 
 @router.post("/uploads/level-master")
 async def upload_lm(file: UploadFile | None = File(None), upload_id: str | None = Form(None),
-                    filename: str | None = Form(None), db: Session = Depends(get_db)):
-    try:
-        data, name = await _payload(file, upload_id, filename, "lm.csv")
-        rows = ingest.read_rows(data, name, "LEVEL MASTER")
-        res = ingest.load_level_master(db, rows, name)
-    except ingest.UploadError as e:
-        raise HTTPException(400, str(e))
-    invalidate()
-    return res
+                    filename: str | None = Form(None)):
+    data, name = await _payload(file, upload_id, filename, "lm.csv")
+
+    def work(db, log):
+        log(f"Level Master: reading {name} …")
+        return ingest.load_level_master(db, ingest.read_rows(data, name, "LEVEL MASTER"), name)
+    return {"job": jobs.start("level-master", None, name, work, invalidate)}
 
 
 @router.get("/uploads")

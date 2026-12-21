@@ -26,24 +26,17 @@ export function Upload() {
     setBusy('pack'); setRes(r => ({ ...r, pack: <p className="note">Uploading {f.name} ({(f.size / 1048576).toFixed(1)} MB)…</p> }))
     try {
       const { job } = await api.upload('/uploads/workbook', f, { entity: ent })
-      for (;;) {
-        await new Promise(r => setTimeout(r, 2000))
-        const j = await api.get(`/uploads/jobs/${job}`)
-        setRes(r => ({ ...r, pack: <div className="note">{j.log.map((l: string, i: number) => <div key={i}>{l}</div>)}</div> }))
-        if (j.state === 'failed') { setRes(r => ({ ...r, pack: <div className="banner bad">{j.error}</div> })); break }
-        if (j.state === 'done') {
-          const x = j.result
-          setRes(r => ({ ...r, pack: <div className="banner"><b>{f.name} loaded into {name}.</b>{x.level_master ? ` Level Master: ${x.level_master.accounts} accounts.` : ''}{x.tb ? ` TB: ${x.tb.accounts} accounts.` : ''}{x.jv ? ` JV: ${x.jv.lines.toLocaleString('en-US')} lines.` : ''}{x.samples_loaded?.length ? ` Sample data loaded for ${x.samples_loaded.join(' and ')}.` : ''}</div> }))
-          bump(); break
-        }
-      }
+      const x = await api.job(job, log => setRes(r => ({ ...r, pack: <div className="note">{log.map((l, i) => <div key={i}>{l}</div>)}</div> })))
+      setRes(r => ({ ...r, pack: <div className="banner"><b>{f.name} loaded into {name}.</b>{x.level_master ? ` Level Master: ${x.level_master.accounts} accounts.` : ''}{x.tb ? ` TB: ${x.tb.accounts} accounts.` : ''}{x.jv ? ` JV: ${x.jv.lines.toLocaleString('en-US')} lines.` : ''}{x.samples_loaded?.length ? ` Sample data loaded for ${x.samples_loaded.join(' and ')}.` : ''}</div> }))
+      bump()
     } catch (e) { setRes(r => ({ ...r, pack: <div className="banner bad">{String((e as Error).message)}</div> })) }
     setBusy('')
   }
   const run = async (kind: 'tb' | 'jv' | 'level-master', f: File) => {
-    setBusy(kind); setRes(r => ({ ...r, [kind]: null }))
+    setBusy(kind); setRes(r => ({ ...r, [kind]: <p className="note">Uploading {f.name} ({(f.size / 1048576).toFixed(1)} MB)…</p> }))
     try {
-      const r = await api.upload(`/uploads/${kind}`, f, kind === 'level-master' ? {} : { entity: ent })
+      const { job } = await api.upload(`/uploads/${kind}`, f, kind === 'level-master' ? {} : { entity: ent })
+      const r = await api.job(job, log => setRes(x => ({ ...x, [kind]: <div className="note">{log.map((l, i) => <div key={i}>{l}</div>)}</div> })))
       let el: JSX.Element
       if (kind === 'jv') el = <div className="banner"><b>{r.lines.toLocaleString('en-US')} JV lines read into {name}</b> for {r.years.join(', ')}.{r.unreadable_dates ? ` ${r.unreadable_dates} rows had no readable date.` : ''} Reconciliation: {Object.entries(r.status).map(([y, s]) => `${y} ${String(s).toLowerCase()}`).join(', ')}.{r.codes_not_in_level_master.length ? <> <span className="neg">{r.codes_not_in_level_master.length} codes are not in the Level Master.</span></> : ''}</div>
       else if (kind === 'tb') el = <div className="banner"><b>{r.accounts} TB accounts read into {name}</b> for {r.years.join(', ')}. {r.not_in_level_master.length ? <span className="neg">{r.not_in_level_master.length} account{r.not_in_level_master.length > 1 ? 's are' : ' is'} not in the Level Master: {r.not_in_level_master.slice(0, 5).join(', ')}</span> : 'Every account is in the Level Master.'}</div>

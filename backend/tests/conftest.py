@@ -61,4 +61,10 @@ def client():
         assert c.post("/api/auth/login", json={"username": "admin", "password": "admin@123"}).status_code == 200
         r = c.post("/api/uploads/level-master", files={"file": ("lm.csv", LM, "text/csv")})
         assert r.status_code == 200, r.text
+        import time
+        for _ in range(200):  # uploads load in the background
+            if c.get(f"/api/uploads/jobs/{r.json()['job']}").json()["state"] != "running":
+                break
+            time.sleep(0.05)
+        assert c.get(f"/api/uploads/jobs/{r.json()['job']}").json()["state"] == "done"
         yield c

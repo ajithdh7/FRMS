@@ -1,9 +1,31 @@
+import time
+
 from .conftest import JV, TB
+
+
+class Finished:
+    """An upload's final answer: uploads are loaded in the background and polled, like the page does."""
+    def __init__(self, c, r):
+        self.status_code, self._json = r.status_code, r.json()
+        if r.status_code == 200 and "job" in self._json:
+            for _ in range(200):
+                j = c.get(f"/api/uploads/jobs/{self._json['job']}").json()
+                if j["state"] != "running":
+                    break
+                time.sleep(0.05)
+            self.status_code, self._json = (200, j["result"]) if j["state"] == "done" else (400, {"detail": j["error"]})
+
+    def json(self):
+        return self._json
+
+
+def post_upload(c, kind, **kw):
+    return Finished(c, c.post(f"/api/uploads/{kind}", **kw))
 
 
 def up(c, kind, body, entity=None, name=None):
     data = {"entity": entity} if entity else {}
-    return c.post(f"/api/uploads/{kind}", data=data, files={"file": (name or f"{kind}.csv", body, "text/csv")})
+    return post_upload(c, kind, data=data, files={"file": (name or f"{kind}.csv", body, "text/csv")})
 
 
 def test_upload_requires_legal_entity(client):
@@ -95,7 +117,7 @@ def test_upload_in_parts_matches_whole_upload(client):
     mid = len(body) // 2
     assert client.post(f"/api/uploads/parts/{uid}/0", content=body[:mid]).status_code == 200
     assert client.post(f"/api/uploads/parts/{uid}/1", content=body[mid:]).json()["received"] == len(body)
-    parts = client.post("/api/uploads/tb", data={"entity": "AAA", "upload_id": uid, "filename": "tb.csv"}).json()
+    parts = post_upload(client, "tb", data={"entity": "AAA", "upload_id": uid, "filename": "tb.csv"}).json()
     assert parts["not_in_level_master"] == whole["not_in_level_master"]
     assert {k: v for k, v in parts.items() if k != "upload_id"} == {k: v for k, v in whole.items() if k != "upload_id"}
     # the parts are removed once used, and bad ids are refused
