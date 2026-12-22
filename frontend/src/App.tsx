@@ -10,12 +10,14 @@ import { Dashboard, Home } from './pages/Dashboard'
 import { Monthly, Ratios, Trend, TrialBalance } from './pages/Analysis'
 import { LevelMaster, LevelMasterReco } from './pages/LevelMaster'
 import { Reconciliation, Upload } from './pages/Data'
+import { JeReview } from './pages/JeReview'
 import { useApp } from './state'
 
 const NAV: [string, [string, string][]][] = [
   ['Start', [['/', 'Home'], ['/dashboard', 'Main dashboard'], ['/cfo', 'CFO dashboard']]],
   ['Financial statements', [['/income-statement', 'Income statement'], ['/balance-sheet', 'Balance sheet'], ['/cash-flow', 'Cash flow'], ['/trial-balance', 'Trial balance']]],
   ['Analysis', [['/ratios', 'Ratios and break-even'], ['/trend', 'Five-year trend'], ['/monthly', 'Monthly analysis']]],
+  ['Audit and review', [['/je-review', 'Journal entry review']]],
   ['Data and control', [['/upload', 'Upload TB and JV'], ['/reconciliation', 'JV and TB reconciliation'], ['/level-master/reconciliation', 'Level Master reconciliation'], ['/level-master', 'Level master']]],
 ]
 
@@ -60,6 +62,7 @@ export default function App({ user, signOut }: { user: User; signOut: () => void
           <Route path="/ratios" element={<Ratios />} />
           <Route path="/trend" element={<Trend />} />
           <Route path="/monthly" element={<Monthly />} />
+          <Route path="/je-review" element={<JeReview />} />
           <Route path="/upload" element={<Upload />} />
           <Route path="/reconciliation" element={<Reconciliation />} />
           <Route path="/level-master/reconciliation" element={<LevelMasterReco />} />

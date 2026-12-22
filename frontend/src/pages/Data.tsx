@@ -70,7 +70,7 @@ export function Upload() {
     <h3 style={{ margin: '0 0 10px' }}><span className="step">2</span>Upload files{ent ? ` for ${name}` : ''}</h3>
     <div className="grid2">
       <FileDrop title="JV dump" disabled={!ent} busy={busy === 'jv'} result={res.jv ?? null} onFile={f => run('jv', f)} label={ent ? `Choose JV file for ${ent}` : 'Select an entity first'}
-        help='Your "Data JV" layout: Date, Series, Number, Type, Trans. #, Creator, Control Acct, G/L Acct/BP Code, G/L Acct/BP Name, Debit, Credit, MapCode. CSV or Excel (the sheet named Data JV, or the first sheet). Years in the file replace the same years already loaded for this entity.' />
+        help='Your "Data JV" layout: Date, Series, Number, Type, Trans. #, Creator, Control Acct, G/L Acct/BP Code, G/L Acct/BP Name, Debit, Credit, MapCode. Add Remarks, Document Date, Creation Date, Currency and Project if you can: the journal entry review uses them. CSV or Excel (the sheet named Data JV, or the first sheet). Years in the file replace the same years already loaded for this entity.' />
       <FileDrop title="Final trial balance" disabled={!ent} busy={busy === 'tb'} result={res.tb ?? null} onFile={f => run('tb', f)} label={ent ? `Choose TB file for ${ent}` : 'Select an entity first'}
         help='Your "TB Engine" layout: Level 5 Code plus "YYYY Activity" and "YYYY Balance" columns, or a simple TB with Account Code, Year, Activity and Closing Balance. Codes missing from the Level Master are flagged for you to add.' /></div>
     <FileDrop title="Whole Financial Pack workbook" disabled={!ent} busy={busy === 'pack'} result={res.pack ?? null} onFile={runPack} label={ent ? `Choose workbook for ${ent}` : 'Select an entity first'}

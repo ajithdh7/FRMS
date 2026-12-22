@@ -171,6 +171,9 @@ def load_tb(db: Session, entity: str, rows: list[dict], filename: str) -> dict:
 
 
 # ---------- JV dump ----------
+REMARKS = ["remarks", "narration", "details", "linememo", "memo", "description"]
+
+
 def load_jv(db: Session, entity: str, rows: list[dict], filename: str, chunk: int = 5000) -> dict:
     if not rows:
         raise UploadError("The file has no rows.")
@@ -215,7 +218,11 @@ def load_jv(db: Session, entity: str, rows: list[dict], filename: str, chunk: in
                     "jtype": str(pick(r, ["type", "journaltype"]) or "")[:20], "trans_no": tn[:40],
                     "creator": str(pick(r, ["creator"]) or "")[:100], "gl_code": gl[:40],
                     "gl_name": str(pick(r, ["glacctbpname", "glaccountdescription"]) or "")[:200],
-                    "map_code": (mc or "0")[:20], "debit": dr, "credit": cr, "dup": dup})
+                    "map_code": (mc or "0")[:20], "debit": dr, "credit": cr, "dup": dup,
+                    "remarks": str(pick(r, REMARKS) or "").strip()[:500] or None, "doc_date": to_date(pick(r, ["documentdate", "docdate"])),
+                    "created_date": to_date(pick(r, ["creationdate", "createdate", "createddate"])),
+                    "currency": str(pick(r, ["currency", "transactioncurrency", "fccurrency"]) or "").strip()[:10] or None,
+                    "project": str(pick(r, ["project", "projectcode", "costcentre", "costcenter"]) or "").strip()[:100] or None})
     yrs = sorted(stat)
     if not yrs:
         raise UploadError("No JV lines with a readable date inside the TB years.")

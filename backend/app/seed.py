@@ -15,7 +15,7 @@ import openpyxl
 from sqlalchemy import select
 
 from .auth import bootstrap
-from .db import Base, SessionLocal, engine
+from .db import Base, SessionLocal, add_missing_columns, engine
 from .models import Entity, LevelMaster, TBBalance
 from .services import ingest
 
@@ -89,6 +89,7 @@ def main(argv=None):
     p.add_argument("--sample-if-empty", action="store_true", help="With --sample: skip entities that already have data")
     a = p.parse_args(argv)
     Base.metadata.create_all(engine)
+    add_missing_columns(engine)
     with SessionLocal() as db:
         bootstrap(db)
         if a.workbook:

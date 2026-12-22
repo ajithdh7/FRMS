@@ -5,13 +5,14 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from .config import settings
 from .auth import bootstrap
-from .db import Base, SessionLocal, engine
-from .routers import api, auth
+from .db import Base, SessionLocal, add_missing_columns, engine
+from .routers import api, auth, jereview
 
 
 @asynccontextmanager
 async def lifespan(_: FastAPI):
     Base.metadata.create_all(engine)
+    add_missing_columns(engine)
     with SessionLocal() as db:
         bootstrap(db)
     yield
@@ -22,6 +23,7 @@ app.add_middleware(CORSMiddleware, allow_origins=[o.strip() for o in settings.co
                    allow_methods=["*"], allow_headers=["*"])
 app.include_router(auth.router)
 app.include_router(api.router)
+app.include_router(jereview.router)
 
 
 @app.get("/api/health")
