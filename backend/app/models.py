@@ -5,6 +5,7 @@ stored against one entity; nothing in the schema sums entities together
 (Phase 1 is standalone reporting, not consolidation).
 """
 from datetime import date, datetime
+from datetime import date as Day
 
 from sqlalchemy import (Boolean, Date, DateTime, Float, ForeignKey, Index, Integer, String,
                         UniqueConstraint, func)
@@ -92,6 +93,12 @@ class JVLine(Base):
     debit: Mapped[float] = mapped_column(Float, default=0.0)
     credit: Mapped[float] = mapped_column(Float, default=0.0)
     dup: Mapped[bool] = mapped_column(Boolean, default=False)
+    # Optional columns of the JV dump, used by the journal entry review. Empty when the export does not have them.
+    remarks: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    doc_date: Mapped[Day | None] = mapped_column(Date, nullable=True)
+    created_date: Mapped[Day | None] = mapped_column(Date, nullable=True)
+    currency: Mapped[str | None] = mapped_column(String(10), nullable=True)
+    project: Mapped[str | None] = mapped_column(String(100), nullable=True)
     upload_id: Mapped[int | None] = mapped_column(ForeignKey("upload.id"), nullable=True)
     __table_args__ = (Index("ix_jv_ent_year_map", "entity_code", "year", "map_code"),)
 
